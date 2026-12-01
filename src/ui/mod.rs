@@ -52,9 +52,9 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 
     let mut spans = vec![
         Span::styled(
-            " 🐙 OCTO-COM ",
+            " 🐙 COM ",
             Style::default()
-                .fg(Color::Black)
+                .fg(Color::White)
                 .bg(Color::Magenta)
                 .add_modifier(Modifier::BOLD),
         ),
