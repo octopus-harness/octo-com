@@ -248,13 +248,37 @@ com config
 
 ## 📦 Installation
 
-### From Source (Cargo)
+### Installation on macOS (Apple Silicon / arm64)
+
+**Quick Install (One-Liner):**
+```bash
+mkdir -p ~/.local/bin && \
+curl -fsSL https://github.com/octopus-harness/octo-com/releases/download/v1.0.1/com -o ~/.local/bin/com && \
+chmod +x ~/.local/bin/com
+```
+
+**PATH Setup:**
+Ensure `~/.local/bin` is in your `$PATH` (for example, in `~/.zshrc`):
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+**macOS Gatekeeper Note:**
+If macOS blocks execution of the unnotarized binary, clear its quarantine attribute:
+```bash
+xattr -d com.apple.quarantine ~/.local/bin/com
+```
+
+### Building from Source
 ```bash
 # Clone repository
 git clone https://github.com/octopus-harness/octo-com.git
 cd octo-com
 
-# Build and install to ~/.cargo/bin
+# Build release binary (target/release/com)
+cargo build --release
+
+# Or build and install to ~/.cargo/bin
 cargo install --path .
 ```
 
