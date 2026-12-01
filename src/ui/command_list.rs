@@ -1,35 +1,41 @@
 use ratatui::{
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph},
     Frame,
 };
 
+use super::theme;
 use crate::app::{App, Pane};
 use crate::format::truncate_width;
 
 pub fn render(f: &mut Frame, app: &App, area: Rect) {
     let is_focused = app.focused_pane == Pane::CommandList;
     let border_color = if is_focused {
-        Color::Magenta
+        theme::BLUE
     } else {
-        Color::DarkGray
+        theme::COMMENT
+    };
+    let border_type = if is_focused {
+        BorderType::Double
+    } else {
+        BorderType::Rounded
     };
 
     let title_style = if is_focused {
         Style::default()
-            .fg(Color::LightMagenta)
+            .fg(theme::BLUE)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(Color::Gray)
+        Style::default().fg(theme::FG_MUTED)
     };
 
     let title = format!(" [1] Commands ({}) ", app.filtered_commands.len());
 
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
+        .border_type(border_type)
         .border_style(Style::default().fg(border_color))
         .title(Span::styled(title, title_style));
 
@@ -44,7 +50,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
         };
         let empty = Paragraph::new(Line::from(Span::styled(
             msg,
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )));
         f.render_widget(empty, inner);
         return;
@@ -62,14 +68,14 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
 
             let name_style = if is_selected && is_focused {
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::CYAN)
                     .add_modifier(Modifier::BOLD)
             } else if is_selected {
                 Style::default()
-                    .fg(Color::White)
+                    .fg(theme::FG)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Magenta)
+                Style::default().fg(theme::PURPLE)
             };
 
             let mut line1_spans = vec![
@@ -77,10 +83,10 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
                     cursor,
                     if is_selected {
                         Style::default()
-                            .fg(Color::LightMagenta)
+                            .fg(theme::BLUE)
                             .add_modifier(Modifier::BOLD)
                     } else {
-                        Style::default().fg(Color::DarkGray)
+                        Style::default().fg(theme::COMMENT)
                     },
                 ),
                 Span::styled(format!("$${}", doc.name), name_style),
@@ -90,7 +96,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
                 line1_spans.push(Span::raw(" "));
                 line1_spans.push(Span::styled(
                     args.to_string(),
-                    Style::default().fg(Color::Cyan),
+                    Style::default().fg(theme::CYAN),
                 ));
             }
 
@@ -98,7 +104,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
                 line1_spans.push(Span::raw(" "));
                 line1_spans.push(Span::styled(
                     "[!header]",
-                    Style::default().fg(Color::Yellow),
+                    Style::default().fg(theme::YELLOW),
                 ));
             } else {
                 let steps = doc.step_count();
@@ -106,16 +112,16 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
                     line1_spans.push(Span::raw(" "));
                     line1_spans.push(Span::styled(
                         format!("[{} steps]", steps),
-                        Style::default().fg(Color::DarkGray),
+                        Style::default().fg(theme::COMMENT),
                     ));
                 }
             }
 
             let desc_text = truncate_width(doc.display_description(), max_w.saturating_sub(4));
             let desc_style = if is_selected {
-                Style::default().fg(Color::Gray)
+                Style::default().fg(theme::FG_MUTED)
             } else {
-                Style::default().fg(Color::DarkGray)
+                Style::default().fg(theme::COMMENT)
             };
 
             let line2 = Line::from(vec![Span::raw("    "), Span::styled(desc_text, desc_style)]);

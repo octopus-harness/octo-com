@@ -1,11 +1,12 @@
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
     Frame,
 };
 
+use super::theme;
 use crate::app::{App, Modal};
 use crate::models::{format_usage_line, highest_numbered_step};
 
@@ -87,7 +88,7 @@ fn render_search(f: &mut Frame, input: &str) {
         .title(" Search Commands (/) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -95,27 +96,27 @@ fn render_search(f: &mut Frame, input: &str) {
     let lines = vec![
         Line::from(Span::styled(
             "Filter by command name, args, description, or Markdown body:",
-            Style::default().fg(Color::Gray),
+            Style::default().fg(theme::FG_MUTED),
         )),
         Line::from(""),
         Line::from(vec![
             Span::styled(
                 " ▶ ",
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("{}_", input),
                 Style::default()
-                    .fg(Color::White)
+                    .fg(theme::FG)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "Enter: Apply filter (empty to clear) │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -138,7 +139,7 @@ fn render_create_command(
         .title(" New Octopus $$ Command (n) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -159,10 +160,10 @@ fn render_create_command(
     let field_style = |idx: usize| {
         if focus_field == idx {
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::FG_MUTED)
         }
     };
 
@@ -173,16 +174,16 @@ fn render_create_command(
 
     let lines = vec![
         Line::from(vec![
-            Span::styled("Preview Usage: ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Preview Usage: ", Style::default().fg(theme::COMMENT)),
             Span::styled(
                 preview_usage,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("  (./commands/{}.md)", preview_name),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(theme::COMMENT),
             ),
         ]),
         Line::from(""),
@@ -191,7 +192,7 @@ fn render_create_command(
             Span::styled("Command Name: ", field_style(0)),
             Span::styled(
                 format!("{}{}", name_input, cursor_str(0)),
-                Style::default().fg(Color::White),
+                Style::default().fg(theme::FG),
             ),
         ]),
         Line::from(""),
@@ -200,7 +201,7 @@ fn render_create_command(
             Span::styled("Category:     ", field_style(1)),
             Span::styled(
                 format!("{}{}", category_input, cursor_str(1)),
-                Style::default().fg(Color::LightGreen),
+                Style::default().fg(theme::GREEN),
             ),
         ]),
         Line::from(""),
@@ -209,7 +210,7 @@ fn render_create_command(
             Span::styled("Args (or '-'): ", field_style(2)),
             Span::styled(
                 format!("{}{}", args_input, cursor_str(2)),
-                Style::default().fg(Color::Cyan),
+                Style::default().fg(theme::CYAN),
             ),
         ]),
         Line::from(""),
@@ -218,7 +219,7 @@ fn render_create_command(
             Span::styled("Description:  ", field_style(3)),
             Span::styled(
                 format!("{}{}", desc_input, cursor_str(3)),
-                Style::default().fg(Color::LightYellow),
+                Style::default().fg(theme::YELLOW),
             ),
         ]),
         Line::from(""),
@@ -235,7 +236,7 @@ fn render_create_command(
         Line::from(""),
         Line::from(Span::styled(
             "Tab/↑/↓: Next/Prev field │ Space: Toggle checkbox │ Enter: Create │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -258,7 +259,7 @@ fn render_edit_header(
         .title(format!(" Edit Header / Rename $${} (e) ", original_name))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -279,10 +280,10 @@ fn render_edit_header(
     let field_style = |idx: usize| {
         if focus_field == idx {
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::FG_MUTED)
         }
     };
     let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
@@ -290,11 +291,11 @@ fn render_edit_header(
 
     let lines = vec![
         Line::from(vec![
-            Span::styled("Computed Usage: ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Computed Usage: ", Style::default().fg(theme::COMMENT)),
             Span::styled(
                 preview_usage,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
@@ -304,7 +305,7 @@ fn render_edit_header(
             Span::styled("Command Name: ", field_style(0)),
             Span::styled(
                 format!("{}{}", name_input, cursor_str(0)),
-                Style::default().fg(Color::White),
+                Style::default().fg(theme::FG),
             ),
         ]),
         Line::from(""),
@@ -313,7 +314,7 @@ fn render_edit_header(
             Span::styled("Category:     ", field_style(1)),
             Span::styled(
                 format!("{}{}", category_input, cursor_str(1)),
-                Style::default().fg(Color::LightGreen),
+                Style::default().fg(theme::GREEN),
             ),
         ]),
         Line::from(""),
@@ -322,7 +323,7 @@ fn render_edit_header(
             Span::styled("Args (or '-'): ", field_style(2)),
             Span::styled(
                 format!("{}{}", args_input, cursor_str(2)),
-                Style::default().fg(Color::Cyan),
+                Style::default().fg(theme::CYAN),
             ),
         ]),
         Line::from(""),
@@ -331,13 +332,13 @@ fn render_edit_header(
             Span::styled("Description:  ", field_style(3)),
             Span::styled(
                 format!("{}{}", desc_input, cursor_str(3)),
-                Style::default().fg(Color::LightYellow),
+                Style::default().fg(theme::YELLOW),
             ),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "Tab/↑/↓: Switch field │ Enter: Save header │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -363,7 +364,7 @@ fn render_quick_append(
         .title(format!(" Quick Append to $${} (a) ", cmd_name))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -371,10 +372,10 @@ fn render_quick_append(
     let field_style = |idx: usize| {
         if focus_field == idx {
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::FG_MUTED)
         }
     };
     let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
@@ -390,7 +391,7 @@ fn render_quick_append(
     let lines = vec![
         Line::from(Span::styled(
             "Append an instruction step or Markdown line without leaving the TUI:",
-            Style::default().fg(Color::Gray),
+            Style::default().fg(theme::FG_MUTED),
         )),
         Line::from(""),
         Line::from(vec![
@@ -399,12 +400,12 @@ fn render_quick_append(
             Span::styled(
                 step_prefix,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("{}{}", content_input, cursor_str(0)),
-                Style::default().fg(Color::White),
+                Style::default().fg(theme::FG),
             ),
         ]),
         Line::from(""),
@@ -421,7 +422,7 @@ fn render_quick_append(
         Line::from(""),
         Line::from(Span::styled(
             "Tab: Switch field │ Space: Toggle numbered step │ Enter: Append │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -436,38 +437,38 @@ fn render_confirm_delete(f: &mut Frame, name: &str, filename: &str) {
         .title(" Confirm Delete (d) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Red));
+        .border_style(Style::default().fg(theme::RED));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
 
     let lines = vec![
         Line::from(vec![
-            Span::styled("Delete command ", Style::default().fg(Color::White)),
+            Span::styled("Delete command ", Style::default().fg(theme::FG)),
             Span::styled(
                 format!("$${}", name),
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!(" ({})?", filename),
-                Style::default().fg(Color::Gray),
+                Style::default().fg(theme::FG_MUTED),
             ),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "This will permanently delete the .md file from disk.",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(theme::YELLOW),
         )),
         Line::from(""),
         Line::from(vec![
             Span::styled(
                 " [y / Enter] Delete ",
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                Style::default().fg(theme::RED).add_modifier(Modifier::BOLD),
             ),
             Span::raw("   "),
-            Span::styled(" [n / Esc] Cancel ", Style::default().fg(Color::Gray)),
+            Span::styled(" [n / Esc] Cancel ", Style::default().fg(theme::FG_MUTED)),
         ]),
     ];
 
@@ -482,7 +483,7 @@ fn render_help(f: &mut Frame) {
         .title(" 🐙 octo-com Keyboard Shortcuts (?) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -492,10 +493,10 @@ fn render_help(f: &mut Frame) {
             Span::styled(
                 format!("  {:<16}", k),
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(desc, Style::default().fg(Color::White)),
+            Span::styled(desc, Style::default().fg(theme::FG)),
         ])
     };
 
@@ -503,7 +504,7 @@ fn render_help(f: &mut Frame) {
         Line::from(Span::styled(
             "Navigation & Layout",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         )),
         row("1, 2", "Focus Pane 1 (Commands) or Pane 2 (Command Detail)"),
@@ -528,7 +529,7 @@ fn render_help(f: &mut Frame) {
         Line::from(Span::styled(
             "Command Management (CRUD)",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         )),
         row(
@@ -553,7 +554,7 @@ fn render_help(f: &mut Frame) {
         Line::from(Span::styled(
             "Search & Clipboard",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         )),
         row(

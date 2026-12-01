@@ -1,11 +1,12 @@
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Paragraph, Wrap},
     Frame,
 };
 
+use super::theme;
 use crate::app::{App, Pane, ViewMode};
 use crate::format::{format_bytes, word_and_line_count};
 use crate::models::parse_numbered_step_prefix;
@@ -13,24 +14,29 @@ use crate::models::parse_numbered_step_prefix;
 pub fn render(f: &mut Frame, app: &App, area: Rect) {
     let is_focused = app.focused_pane == Pane::Detail;
     let border_color = if is_focused {
-        Color::Magenta
+        theme::BLUE
     } else {
-        Color::DarkGray
+        theme::COMMENT
+    };
+    let border_type = if is_focused {
+        BorderType::Double
+    } else {
+        BorderType::Rounded
     };
 
     let title_style = if is_focused {
         Style::default()
-            .fg(Color::LightMagenta)
+            .fg(theme::BLUE)
             .add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(Color::Gray)
+        Style::default().fg(theme::FG_MUTED)
     };
 
     let block_title = format!(" [2] Command Detail [{}] ", app.view_mode.label());
 
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
+        .border_type(border_type)
         .border_style(Style::default().fg(border_color))
         .title(Span::styled(block_title, title_style));
 
@@ -42,7 +48,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
         None => {
             let empty = Paragraph::new(Line::from(Span::styled(
                 "No command selected",
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(theme::COMMENT),
             )));
             f.render_widget(empty, inner);
             return;
@@ -62,11 +68,11 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
     let (words, total_lines) = word_and_line_count(&doc.raw_content);
     let steps = doc.step_count();
     let header_badge = if doc.has_valid_header {
-        Span::styled(" ✓ Valid Header ", Style::default().fg(Color::Green))
+        Span::styled(" ✓ Valid Header ", Style::default().fg(theme::GREEN))
     } else {
         Span::styled(
             " ⚠ Missing Header ('e' to fix) ",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(theme::YELLOW),
         )
     };
 
@@ -83,12 +89,12 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
         Span::styled(
             format!("$${}", doc.name),
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             format!(" ({})", doc.filename),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         ),
         Span::raw(" · "),
         header_badge,
@@ -99,7 +105,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
         meta_spans.push(Span::styled(
             format!(" ⚠ {} missing var(s) ", missing_vars.len()),
             Style::default()
-                .fg(Color::Yellow)
+                .fg(theme::YELLOW)
                 .add_modifier(Modifier::BOLD),
         ));
     }
@@ -113,7 +119,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
             format_bytes(doc.size_bytes),
             doc.updated_at
         ),
-        Style::default().fg(Color::DarkGray),
+        Style::default().fg(theme::COMMENT),
     ));
 
     let mut meta_lines = Vec::new();
@@ -121,30 +127,30 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
 
     let args_display = doc.display_args().unwrap_or("-");
     meta_lines.push(Line::from(vec![
-        Span::styled("Usage: ", Style::default().fg(Color::DarkGray)),
+        Span::styled("Usage: ", Style::default().fg(theme::COMMENT)),
         Span::styled(
             doc.display_usage(),
             Style::default()
-                .fg(Color::White)
+                .fg(theme::FG)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled("   Args: ", Style::default().fg(Color::DarkGray)),
-        Span::styled(args_display, Style::default().fg(Color::Cyan)),
+        Span::styled("   Args: ", Style::default().fg(theme::COMMENT)),
+        Span::styled(args_display, Style::default().fg(theme::CYAN)),
     ]));
 
     meta_lines.push(Line::from(vec![
-        Span::styled("Category:    ", Style::default().fg(Color::DarkGray)),
+        Span::styled("Category:    ", Style::default().fg(theme::COMMENT)),
         Span::styled(
             doc.display_category(),
-            Style::default().fg(Color::LightGreen),
+            Style::default().fg(theme::GREEN),
         ),
     ]));
 
     meta_lines.push(Line::from(vec![
-        Span::styled("Description: ", Style::default().fg(Color::DarkGray)),
+        Span::styled("Description: ", Style::default().fg(theme::COMMENT)),
         Span::styled(
             doc.display_description(),
-            Style::default().fg(Color::LightYellow),
+            Style::default().fg(theme::YELLOW),
         ),
     ]));
 
@@ -155,7 +161,7 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
 
     let divider = Paragraph::new(Line::from(Span::styled(
         "─".repeat(chunks[1].width as usize),
-        Style::default().fg(Color::DarkGray),
+        Style::default().fg(theme::COMMENT),
     )));
     f.render_widget(divider, chunks[1]);
 
@@ -176,7 +182,7 @@ fn render_markdown_raw(text: &str) -> Vec<Line<'_>> {
     if text.trim().is_empty() {
         return vec![Line::from(Span::styled(
             "(empty command file — press 'e' to add header, 'a' to append a step, or 'E' to open in $EDITOR)",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         ))];
     }
 
@@ -187,14 +193,14 @@ fn render_markdown_raw(text: &str) -> Vec<Line<'_>> {
                 || idx == 1 && raw_line.starts_with("Args:")
                 || idx == 2 && raw_line.starts_with("Description:")
             {
-                Style::default().fg(Color::LightMagenta)
+                Style::default().fg(theme::PURPLE)
             } else {
-                Style::default().fg(Color::White)
+                Style::default().fg(theme::FG)
             };
             Line::from(vec![
                 Span::styled(
                     format!("{:>4} │ ", idx + 1),
-                    Style::default().fg(Color::DarkGray),
+                    Style::default().fg(theme::COMMENT),
                 ),
                 Span::styled(raw_line, line_style),
             ])
@@ -206,7 +212,7 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
     if text.trim().is_empty() {
         return vec![Line::from(Span::styled(
             "(no execution instructions yet — press 'a' to append a numbered step or 'E' to edit in $EDITOR)",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         ))];
     }
 
@@ -221,7 +227,7 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
             in_code_block = !in_code_block;
             out.push(Line::from(Span::styled(
                 raw_line,
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(theme::COMMENT),
             )));
             continue;
         }
@@ -230,7 +236,7 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
             let mut spans = vec![Span::raw("  ")];
             spans.extend(style_text_segment(
                 raw_line,
-                Style::default().fg(Color::Green),
+                Style::default().fg(theme::GREEN),
                 is_template_mode,
             ));
             out.push(Line::from(spans));
@@ -241,7 +247,7 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
         if trimmed == "---" || trimmed == "***" || trimmed == "___" {
             out.push(Line::from(Span::styled(
                 "─".repeat(width.saturating_sub(2).max(10)),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(theme::COMMENT),
             )));
             continue;
         }
@@ -252,13 +258,13 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
                 Span::styled(
                     "⚡ ",
                     Style::default()
-                        .fg(Color::LightMagenta)
+                        .fg(theme::PURPLE)
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
                     trimmed,
                     Style::default()
-                        .fg(Color::LightMagenta)
+                        .fg(theme::PURPLE)
                         .add_modifier(Modifier::ITALIC),
                 ),
             ]));
@@ -273,13 +279,13 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
                 Span::styled(
                     format!("{}. ", num),
                     Style::default()
-                        .fg(Color::LightMagenta)
+                        .fg(theme::PURPLE)
                         .add_modifier(Modifier::BOLD),
                 ),
             ];
             spans.extend(style_inline_code(
                 rest,
-                Style::default().fg(Color::White),
+                Style::default().fg(theme::FG),
                 is_template_mode,
             ));
             out.push(Line::from(spans));
@@ -291,34 +297,34 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
             out.push(Line::from(Span::styled(
                 raw_line,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
             )));
         } else if trimmed.starts_with("## ") {
             out.push(Line::from(Span::styled(
                 raw_line,
                 Style::default()
-                    .fg(Color::Magenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             )));
         } else if trimmed.starts_with("### ") || trimmed.starts_with("#### ") {
             out.push(Line::from(Span::styled(
                 raw_line,
                 Style::default()
-                    .fg(Color::Cyan)
+                    .fg(theme::CYAN)
                     .add_modifier(Modifier::BOLD),
             )));
         } else if trimmed.starts_with('>') {
             out.push(Line::from(Span::styled(
                 raw_line,
                 Style::default()
-                    .fg(Color::LightBlue)
+                    .fg(theme::BLUE)
                     .add_modifier(Modifier::ITALIC),
             )));
         } else if trimmed.starts_with('|') && trimmed.ends_with('|') {
             out.push(Line::from(Span::styled(
                 raw_line,
-                Style::default().fg(Color::LightCyan),
+                Style::default().fg(theme::CYAN),
             )));
         } else if let Some(rest) = trimmed
             .strip_prefix("- ")
@@ -327,18 +333,18 @@ fn render_markdown_preview(text: &str, width: usize, is_template_mode: bool) -> 
             let indent = &raw_line[..(raw_line.len() - trimmed.len())];
             let mut spans = vec![
                 Span::raw(indent),
-                Span::styled("• ", Style::default().fg(Color::Magenta)),
+                Span::styled("• ", Style::default().fg(theme::PURPLE)),
             ];
             spans.extend(style_inline_code(
                 rest,
-                Style::default().fg(Color::White),
+                Style::default().fg(theme::FG),
                 is_template_mode,
             ));
             out.push(Line::from(spans));
         } else {
             out.push(Line::from(style_inline_code(
                 raw_line,
-                Style::default().fg(Color::White),
+                Style::default().fg(theme::FG),
                 is_template_mode,
             )));
         }
@@ -358,7 +364,7 @@ fn style_inline_code(line: &str, default_style: Style, is_template_mode: bool) -
             if !segment.is_empty() {
                 if in_backtick {
                     let code_style = Style::default()
-                        .fg(Color::Cyan)
+                        .fg(theme::CYAN)
                         .add_modifier(Modifier::BOLD);
                     spans.extend(style_text_segment(segment, code_style, is_template_mode));
                 } else {
@@ -403,11 +409,11 @@ fn style_text_segment<'a>(text: &'a str, base_style: Style, is_template_mode: bo
             {
                 let var_style = if is_template_mode {
                     Style::default()
-                        .fg(Color::LightCyan)
+                        .fg(theme::CYAN)
                         .add_modifier(Modifier::BOLD)
                 } else {
                     Style::default()
-                        .fg(Color::Yellow)
+                        .fg(theme::YELLOW)
                         .add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
                 };
                 spans.push(Span::styled(whole_placeholder, var_style));
