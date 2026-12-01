@@ -253,7 +253,7 @@ com config
 **Quick Install (One-Liner):**
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/octopus-harness/octo-com/releases/download/v1.0.1/com -o ~/.local/bin/com && \
+curl -fsSL https://github.com/octopus-harness/octo-com/releases/download/v1.1.0/com -o ~/.local/bin/com && \
 chmod +x ~/.local/bin/com
 ```
 
