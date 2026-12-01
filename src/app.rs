@@ -38,29 +38,318 @@ impl ViewMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputMode {
+    Insert,
+    Normal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputKeyResult {
+    Consumed,
+    CloseModal,
+    Unhandled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextInput {
+    pub value: String,
+    pub cursor: usize, // char index
+    pub mode: InputMode,
+    pub pending_op: Option<char>,
+}
+
+impl TextInput {
+    pub fn new(initial: impl Into<String>) -> Self {
+        let value = initial.into();
+        let cursor = value.chars().count();
+        Self {
+            value,
+            cursor,
+            mode: InputMode::Insert,
+            pending_op: None,
+        }
+    }
+
+    pub fn char_len(&self) -> usize {
+        self.value.chars().count()
+    }
+
+    fn byte_index(&self, char_idx: usize) -> usize {
+        self.value
+            .char_indices()
+            .nth(char_idx)
+            .map(|(idx, _)| idx)
+            .unwrap_or_else(|| self.value.len())
+    }
+
+    pub fn move_left(&mut self) {
+        self.cursor = self.cursor.saturating_sub(1);
+    }
+
+    pub fn move_right(&mut self) {
+        let len = self.char_len();
+        if self.cursor < len {
+            self.cursor += 1;
+        }
+    }
+
+    pub fn move_home(&mut self) {
+        self.cursor = 0;
+    }
+
+    pub fn move_end(&mut self) {
+        self.cursor = self.char_len();
+    }
+
+    pub fn move_word_forward(&mut self) {
+        let chars: Vec<char> = self.value.chars().collect();
+        let len = chars.len();
+        let mut i = self.cursor;
+        while i < len && !chars[i].is_whitespace() {
+            i += 1;
+        }
+        while i < len && chars[i].is_whitespace() {
+            i += 1;
+        }
+        self.cursor = i;
+    }
+
+    pub fn move_word_backward(&mut self) {
+        let chars: Vec<char> = self.value.chars().collect();
+        let mut i = self.cursor.min(chars.len());
+        while i > 0 && chars[i - 1].is_whitespace() {
+            i -= 1;
+        }
+        while i > 0 && !chars[i - 1].is_whitespace() {
+            i -= 1;
+        }
+        self.cursor = i;
+    }
+
+    pub fn insert_char(&mut self, c: char) {
+        let idx = self.byte_index(self.cursor);
+        self.value.insert(idx, c);
+        self.cursor += 1;
+    }
+
+    pub fn backspace(&mut self) {
+        if self.cursor > 0 {
+            let start = self.byte_index(self.cursor - 1);
+            let end = self.byte_index(self.cursor);
+            self.value.replace_range(start..end, "");
+            self.cursor -= 1;
+        }
+    }
+
+    pub fn delete_at_cursor(&mut self) {
+        if self.cursor < self.char_len() {
+            let start = self.byte_index(self.cursor);
+            let end = self.byte_index(self.cursor + 1);
+            self.value.replace_range(start..end, "");
+        }
+    }
+
+    pub fn delete_range(&mut self, from_char: usize, to_char: usize) {
+        let len = self.char_len();
+        let from = from_char.min(len);
+        let to = to_char.min(len);
+        if from < to {
+            let start = self.byte_index(from);
+            let end = self.byte_index(to);
+            self.value.replace_range(start..end, "");
+            self.cursor = from;
+        }
+    }
+
+    pub fn replace_at_cursor(&mut self, c: char) {
+        if self.cursor < self.char_len() {
+            let start = self.byte_index(self.cursor);
+            let end = self.byte_index(self.cursor + 1);
+            let mut buf = [0u8; 4];
+            let s = c.encode_utf8(&mut buf);
+            self.value.replace_range(start..end, s);
+        }
+    }
+
+    pub fn handle_key(&mut self, code: KeyCode) -> InputKeyResult {
+        match self.mode {
+            InputMode::Insert => match code {
+                KeyCode::Esc => {
+                    self.mode = InputMode::Normal;
+                    InputKeyResult::Consumed
+                }
+                KeyCode::Left => {
+                    self.move_left();
+                    InputKeyResult::Consumed
+                }
+                KeyCode::Right => {
+                    self.move_right();
+                    InputKeyResult::Consumed
+                }
+                KeyCode::Home => {
+                    self.move_home();
+                    InputKeyResult::Consumed
+                }
+                KeyCode::End => {
+                    self.move_end();
+                    InputKeyResult::Consumed
+                }
+                KeyCode::Backspace => {
+                    self.backspace();
+                    InputKeyResult::Consumed
+                }
+                KeyCode::Delete => {
+                    self.delete_at_cursor();
+                    InputKeyResult::Consumed
+                }
+                KeyCode::Char(c) => {
+                    self.insert_char(c);
+                    InputKeyResult::Consumed
+                }
+                _ => InputKeyResult::Unhandled,
+            },
+            InputMode::Normal => {
+                if let Some(op) = self.pending_op.take() {
+                    return match op {
+                        'r' => {
+                            if let KeyCode::Char(c) = code {
+                                self.replace_at_cursor(c);
+                            }
+                            InputKeyResult::Consumed
+                        }
+                        'd' => {
+                            match code {
+                                KeyCode::Char('d') => {
+                                    self.value.clear();
+                                    self.cursor = 0;
+                                }
+                                KeyCode::Char('w') => {
+                                    let from = self.cursor;
+                                    self.move_word_forward();
+                                    let to = self.cursor;
+                                    self.delete_range(from, to);
+                                }
+                                KeyCode::Char('b') => {
+                                    let to = self.cursor;
+                                    self.move_word_backward();
+                                    let from = self.cursor;
+                                    self.delete_range(from, to);
+                                }
+                                KeyCode::Char('$') | KeyCode::End => {
+                                    let from = self.cursor;
+                                    let to = self.char_len();
+                                    self.delete_range(from, to);
+                                }
+                                KeyCode::Char('0') | KeyCode::Home => {
+                                    let to = self.cursor;
+                                    self.delete_range(0, to);
+                                }
+                                _ => {}
+                            }
+                            InputKeyResult::Consumed
+                        }
+                        _ => InputKeyResult::Consumed,
+                    };
+                }
+
+                match code {
+                    KeyCode::Esc => InputKeyResult::CloseModal,
+                    KeyCode::Char('h') | KeyCode::Left => {
+                        self.move_left();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('l') | KeyCode::Right => {
+                        self.move_right();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('0') | KeyCode::Home => {
+                        self.move_home();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('$') | KeyCode::End => {
+                        self.move_end();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('w') => {
+                        self.move_word_forward();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('b') => {
+                        self.move_word_backward();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('x') | KeyCode::Delete => {
+                        self.delete_at_cursor();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('d') => {
+                        self.pending_op = Some('d');
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('D') => {
+                        let from = self.cursor;
+                        let to = self.char_len();
+                        self.delete_range(from, to);
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('r') => {
+                        self.pending_op = Some('r');
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Backspace => {
+                        self.move_left();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('i') => {
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('a') => {
+                        self.move_right();
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('I') => {
+                        self.move_home();
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('A') => {
+                        self.move_end();
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    _ => InputKeyResult::Unhandled,
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Modal {
     Search {
-        input: String,
+        input: TextInput,
     },
     CreateCommand {
-        name_input: String,
-        category_input: String,
-        args_input: String,
-        desc_input: String,
+        name_input: TextInput,
+        category_input: TextInput,
+        args_input: TextInput,
+        desc_input: TextInput,
         tool_use_allowed: bool,
         focus_field: usize, // 0: Name, 1: Category, 2: Args, 3: Description, 4: ToolUse checkbox
     },
     EditHeader {
         original_name: String,
-        name_input: String,
-        category_input: String,
-        args_input: String,
-        desc_input: String,
+        name_input: TextInput,
+        category_input: TextInput,
+        args_input: TextInput,
+        desc_input: TextInput,
         focus_field: usize, // 0: Name, 1: Category, 2: Args, 3: Description
     },
     QuickAppend {
-        content_input: String,
+        content_input: TextInput,
         as_step: bool,
         focus_field: usize, // 0: Content, 1: as_step checkbox
     },
@@ -104,10 +393,10 @@ impl App {
         let vars = Vars::load();
         let initial_modal = match launch_mode {
             TuiLaunchMode::CreateModal => Some(Modal::CreateCommand {
-                name_input: String::new(),
-                category_input: String::new(),
-                args_input: "-".to_string(),
-                desc_input: String::new(),
+                name_input: TextInput::new(""),
+                category_input: TextInput::new(""),
+                args_input: TextInput::new("-"),
+                desc_input: TextInput::new(""),
                 tool_use_allowed: true,
                 focus_field: 0,
             }),
@@ -351,14 +640,16 @@ impl App {
             }
             KeyCode::Char('/') => {
                 let current = self.search_query.clone().unwrap_or_default();
-                self.modal = Some(Modal::Search { input: current });
+                self.modal = Some(Modal::Search {
+                    input: TextInput::new(current),
+                });
             }
             KeyCode::Char('n') => {
                 self.modal = Some(Modal::CreateCommand {
-                    name_input: String::new(),
-                    category_input: String::new(),
-                    args_input: "-".to_string(),
-                    desc_input: String::new(),
+                    name_input: TextInput::new(""),
+                    category_input: TextInput::new(""),
+                    args_input: TextInput::new("-"),
+                    desc_input: TextInput::new(""),
                     tool_use_allowed: true,
                     focus_field: 0,
                 });
@@ -367,10 +658,12 @@ impl App {
                 if let Some(cmd) = self.current_command() {
                     self.modal = Some(Modal::EditHeader {
                         original_name: cmd.name.clone(),
-                        name_input: cmd.name.clone(),
-                        category_input: cmd.category.clone().unwrap_or_default(),
-                        args_input: cmd.args.clone().unwrap_or_else(|| "-".to_string()),
-                        desc_input: cmd.description.clone().unwrap_or_default(),
+                        name_input: TextInput::new(cmd.name.clone()),
+                        category_input: TextInput::new(cmd.category.clone().unwrap_or_default()),
+                        args_input: TextInput::new(
+                            cmd.args.clone().unwrap_or_else(|| "-".to_string()),
+                        ),
+                        desc_input: TextInput::new(cmd.description.clone().unwrap_or_default()),
                         focus_field: 0,
                     });
                 } else {
@@ -380,7 +673,7 @@ impl App {
             KeyCode::Char('a') => {
                 if self.current_command().is_some() {
                     self.modal = Some(Modal::QuickAppend {
-                        content_input: String::new(),
+                        content_input: TextInput::new(""),
                         as_step: true,
                         focus_field: 0,
                     });
@@ -463,11 +756,8 @@ impl App {
                 }
             },
             Modal::Search { mut input } => match code {
-                KeyCode::Esc => {
-                    // Cancel search dialog without clearing existing filter
-                }
                 KeyCode::Enter => {
-                    let trimmed = input.trim().to_string();
+                    let trimmed = input.value.trim().to_string();
                     if trimmed.is_empty() {
                         self.search_query = None;
                         self.apply_filter(None);
@@ -482,17 +772,12 @@ impl App {
                         ));
                     }
                 }
-                KeyCode::Backspace => {
-                    input.pop();
-                    self.modal = Some(Modal::Search { input });
-                }
-                KeyCode::Char(c) => {
-                    input.push(c);
-                    self.modal = Some(Modal::Search { input });
-                }
-                _ => {
-                    self.modal = Some(Modal::Search { input });
-                }
+                _ => match input.handle_key(code) {
+                    InputKeyResult::CloseModal => {}
+                    _ => {
+                        self.modal = Some(Modal::Search { input });
+                    }
+                },
             },
             Modal::CreateCommand {
                 mut name_input,
@@ -502,7 +787,6 @@ impl App {
                 mut tool_use_allowed,
                 mut focus_field,
             } => match code {
-                KeyCode::Esc => {}
                 KeyCode::Tab | KeyCode::Down => {
                     focus_field = (focus_field + 1) % 5;
                     self.modal = Some(Modal::CreateCommand {
@@ -542,20 +826,20 @@ impl App {
                     } else {
                         None
                     };
-                    let desc_opt = if desc_input.trim().is_empty() {
+                    let desc_opt = if desc_input.value.trim().is_empty() {
                         None
                     } else {
-                        Some(desc_input.trim())
+                        Some(desc_input.value.trim())
                     };
-                    let cat_opt = if category_input.trim().is_empty() {
+                    let cat_opt = if category_input.value.trim().is_empty() {
                         None
                     } else {
-                        Some(category_input.trim())
+                        Some(category_input.value.trim())
                     };
                     match self.store.create_command(
-                        &name_input,
+                        &name_input.value,
                         cat_opt,
-                        Some(&args_input),
+                        Some(&args_input.value),
                         desc_opt,
                         starter_body,
                         false,
@@ -578,57 +862,25 @@ impl App {
                         }
                     }
                 }
-                KeyCode::Backspace => {
-                    match focus_field {
-                        0 => {
-                            name_input.pop();
-                        }
-                        1 => {
-                            category_input.pop();
-                        }
-                        2 => {
-                            args_input.pop();
-                        }
-                        3 => {
-                            desc_input.pop();
-                        }
-                        _ => {}
-                    }
-                    self.modal = Some(Modal::CreateCommand {
-                        name_input,
-                        category_input,
-                        args_input,
-                        desc_input,
-                        tool_use_allowed,
-                        focus_field,
-                    });
-                }
-                KeyCode::Char(c) => {
-                    match focus_field {
-                        0 => name_input.push(c),
-                        1 => category_input.push(c),
-                        2 => args_input.push(c),
-                        3 => desc_input.push(c),
-                        _ => {}
-                    }
-                    self.modal = Some(Modal::CreateCommand {
-                        name_input,
-                        category_input,
-                        args_input,
-                        desc_input,
-                        tool_use_allowed,
-                        focus_field,
-                    });
-                }
                 _ => {
-                    self.modal = Some(Modal::CreateCommand {
-                        name_input,
-                        category_input,
-                        args_input,
-                        desc_input,
-                        tool_use_allowed,
-                        focus_field,
-                    });
+                    let res = match focus_field {
+                        0 => name_input.handle_key(code),
+                        1 => category_input.handle_key(code),
+                        2 => args_input.handle_key(code),
+                        3 => desc_input.handle_key(code),
+                        _ if code == KeyCode::Esc => InputKeyResult::CloseModal,
+                        _ => InputKeyResult::Unhandled,
+                    };
+                    if res != InputKeyResult::CloseModal {
+                        self.modal = Some(Modal::CreateCommand {
+                            name_input,
+                            category_input,
+                            args_input,
+                            desc_input,
+                            tool_use_allowed,
+                            focus_field,
+                        });
+                    }
                 }
             },
             Modal::EditHeader {
@@ -639,7 +891,6 @@ impl App {
                 mut desc_input,
                 mut focus_field,
             } => match code {
-                KeyCode::Esc => {}
                 KeyCode::Tab | KeyCode::Down => {
                     focus_field = (focus_field + 1) % 4;
                     self.modal = Some(Modal::EditHeader {
@@ -665,10 +916,10 @@ impl App {
                 KeyCode::Enter => {
                     match self.store.update_command_header(
                         &original_name,
-                        &name_input,
-                        &category_input,
-                        &args_input,
-                        &desc_input,
+                        &name_input.value,
+                        &category_input.value,
+                        &args_input.value,
+                        &desc_input.value,
                     ) {
                         Ok(doc) => {
                             let new_name = doc.name.clone();
@@ -688,57 +939,24 @@ impl App {
                         }
                     }
                 }
-                KeyCode::Backspace => {
-                    match focus_field {
-                        0 => {
-                            name_input.pop();
-                        }
-                        1 => {
-                            category_input.pop();
-                        }
-                        2 => {
-                            args_input.pop();
-                        }
-                        3 => {
-                            desc_input.pop();
-                        }
-                        _ => {}
-                    }
-                    self.modal = Some(Modal::EditHeader {
-                        original_name,
-                        name_input,
-                        category_input,
-                        args_input,
-                        desc_input,
-                        focus_field,
-                    });
-                }
-                KeyCode::Char(c) => {
-                    match focus_field {
-                        0 => name_input.push(c),
-                        1 => category_input.push(c),
-                        2 => args_input.push(c),
-                        3 => desc_input.push(c),
-                        _ => {}
-                    }
-                    self.modal = Some(Modal::EditHeader {
-                        original_name,
-                        name_input,
-                        category_input,
-                        args_input,
-                        desc_input,
-                        focus_field,
-                    });
-                }
                 _ => {
-                    self.modal = Some(Modal::EditHeader {
-                        original_name,
-                        name_input,
-                        category_input,
-                        args_input,
-                        desc_input,
-                        focus_field,
-                    });
+                    let res = match focus_field {
+                        0 => name_input.handle_key(code),
+                        1 => category_input.handle_key(code),
+                        2 => args_input.handle_key(code),
+                        3 => desc_input.handle_key(code),
+                        _ => InputKeyResult::Unhandled,
+                    };
+                    if res != InputKeyResult::CloseModal {
+                        self.modal = Some(Modal::EditHeader {
+                            original_name,
+                            name_input,
+                            category_input,
+                            args_input,
+                            desc_input,
+                            focus_field,
+                        });
+                    }
                 }
             },
             Modal::QuickAppend {
@@ -746,7 +964,6 @@ impl App {
                 mut as_step,
                 mut focus_field,
             } => match code {
-                KeyCode::Esc => {}
                 KeyCode::Tab | KeyCode::BackTab | KeyCode::Down | KeyCode::Up => {
                     focus_field = (focus_field + 1) % 2;
                     self.modal = Some(Modal::QuickAppend {
@@ -768,7 +985,7 @@ impl App {
                         let cmd_name = cmd.name.clone();
                         match self
                             .store
-                            .append_to_command(&cmd_name, &content_input, as_step)
+                            .append_to_command(&cmd_name, &content_input.value, as_step)
                         {
                             Ok(doc) => {
                                 self.reload(Some(&cmd_name));
@@ -785,32 +1002,19 @@ impl App {
                         }
                     }
                 }
-                KeyCode::Backspace => {
-                    if focus_field == 0 {
-                        content_input.pop();
-                    }
-                    self.modal = Some(Modal::QuickAppend {
-                        content_input,
-                        as_step,
-                        focus_field,
-                    });
-                }
-                KeyCode::Char(c) => {
-                    if focus_field == 0 {
-                        content_input.push(c);
-                    }
-                    self.modal = Some(Modal::QuickAppend {
-                        content_input,
-                        as_step,
-                        focus_field,
-                    });
-                }
                 _ => {
-                    self.modal = Some(Modal::QuickAppend {
-                        content_input,
-                        as_step,
-                        focus_field,
-                    });
+                    let res = match focus_field {
+                        0 => content_input.handle_key(code),
+                        _ if code == KeyCode::Esc => InputKeyResult::CloseModal,
+                        _ => InputKeyResult::Unhandled,
+                    };
+                    if res != InputKeyResult::CloseModal {
+                        self.modal = Some(Modal::QuickAppend {
+                            content_input,
+                            as_step,
+                            focus_field,
+                        });
+                    }
                 }
             },
             Modal::ConfirmDelete { name, filename } => match code {
@@ -897,5 +1101,55 @@ mod tests {
         assert!(matches!(app.modal, Some(Modal::ConfirmDelete { .. })));
         app.handle_key(KeyCode::Char('y'));
         assert_eq!(app.all_commands.len(), 0);
+    }
+
+    #[test]
+    fn test_text_input_vim_editing() {
+        let mut input = TextInput::new("helo");
+        assert_eq!(input.mode, InputMode::Insert);
+        assert_eq!(input.cursor, 4);
+
+        // Move left twice and insert 'l'
+        assert_eq!(input.handle_key(KeyCode::Left), InputKeyResult::Consumed);
+        assert_eq!(input.handle_key(KeyCode::Left), InputKeyResult::Consumed);
+        assert_eq!(input.handle_key(KeyCode::Char('l')), InputKeyResult::Consumed);
+        assert_eq!(input.value, "hello");
+
+        // Esc switches to Normal mode; Esc again requests modal close
+        assert_eq!(input.handle_key(KeyCode::Esc), InputKeyResult::Consumed);
+        assert_eq!(input.mode, InputMode::Normal);
+
+        // Vim motions in Normal mode
+        assert_eq!(input.handle_key(KeyCode::Char('0')), InputKeyResult::Consumed);
+        assert_eq!(input.cursor, 0);
+        assert_eq!(input.handle_key(KeyCode::Char('x')), InputKeyResult::Consumed);
+        assert_eq!(input.value, "ello");
+        assert_eq!(input.handle_key(KeyCode::Char('i')), InputKeyResult::Consumed);
+        assert_eq!(input.mode, InputMode::Insert);
+        assert_eq!(input.handle_key(KeyCode::Char('H')), InputKeyResult::Consumed);
+        assert_eq!(input.value, "Hello");
+
+        assert_eq!(input.handle_key(KeyCode::Esc), InputKeyResult::Consumed);
+        assert_eq!(input.handle_key(KeyCode::Esc), InputKeyResult::CloseModal);
+
+        // Test r (replace), dw, D, dd
+        let mut input2 = TextInput::new("hello world foo");
+        input2.handle_key(KeyCode::Esc); // Normal
+        input2.handle_key(KeyCode::Char('0'));
+        input2.handle_key(KeyCode::Char('r'));
+        input2.handle_key(KeyCode::Char('H'));
+        assert_eq!(input2.value, "Hello world foo");
+
+        input2.handle_key(KeyCode::Char('d'));
+        input2.handle_key(KeyCode::Char('w'));
+        assert_eq!(input2.value, "world foo");
+
+        input2.handle_key(KeyCode::Char('w'));
+        input2.handle_key(KeyCode::Char('D'));
+        assert_eq!(input2.value, "world ");
+
+        input2.handle_key(KeyCode::Char('d'));
+        input2.handle_key(KeyCode::Char('d'));
+        assert_eq!(input2.value, "");
     }
 }

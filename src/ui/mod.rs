@@ -1,10 +1,11 @@
 pub mod command_list;
 pub mod detail;
 pub mod modals;
+pub mod theme;
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
@@ -52,26 +53,26 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 
     let mut spans = vec![
         Span::styled(
-            " 🐙 COM ",
+            " \u{f34d} COM ",
             Style::default()
-                .fg(Color::White)
-                .bg(Color::Magenta)
+                .fg(theme::BG_DARK)
+                .bg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
         Span::styled(
             dir_badge,
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
             format!(" · {}", stats_text),
-            Style::default().fg(Color::Gray),
+            Style::default().fg(theme::FG_MUTED),
         ),
         Span::styled(
             format!(" · [View: {}]", app.view_mode.label()),
-            Style::default().fg(Color::Cyan),
+            Style::default().fg(theme::CYAN),
         ),
     ];
 
@@ -79,7 +80,7 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         spans.push(Span::styled(
             " · [GET MODE: Enter to print & exit]",
             Style::default()
-                .fg(Color::LightGreen)
+                .fg(theme::GREEN)
                 .add_modifier(Modifier::BOLD),
         ));
     }
@@ -88,7 +89,7 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         spans.push(Span::styled(
             format!(" · [Filter: \"{}\"] (Esc to clear)", query),
             Style::default()
-                .fg(Color::LightYellow)
+                .fg(theme::YELLOW)
                 .add_modifier(Modifier::BOLD),
         ));
     }
@@ -97,28 +98,28 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(Color::DarkGray)),
+            .border_style(Style::default().fg(theme::COMMENT)),
     );
     f.render_widget(p, area);
 }
 
 fn render_footer(f: &mut Frame, app: &App, area: Rect) {
     let status_span = if let Some((msg, is_error)) = &app.status {
-        let color = if *is_error { Color::Red } else { Color::Green };
+        let color = if *is_error { theme::RED } else { theme::GREEN };
         Span::styled(
             format!(" ● {} ", msg),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         )
     } else {
-        Span::styled(" ● Ready ", Style::default().fg(Color::Magenta))
+        Span::styled(" ● Ready ", Style::default().fg(theme::PURPLE))
     };
 
     let hints = " 1/2/Tab:Pane │ j/k:Nav │ v:Preview/Raw │ n:New │ e:Header │ a:Append │ E:$EDITOR │ d:Del │ /:Search │ y:Yank $$ │ c:Copy MD │ ?:Help │ q:Quit";
 
     let line = Line::from(vec![
         status_span,
-        Span::styled("│", Style::default().fg(Color::DarkGray)),
-        Span::styled(hints, Style::default().fg(Color::Gray)),
+        Span::styled("│", Style::default().fg(theme::COMMENT)),
+        Span::styled(hints, Style::default().fg(theme::FG_MUTED)),
     ]);
 
     f.render_widget(Paragraph::new(line), area);

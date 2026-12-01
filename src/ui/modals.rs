@@ -6,7 +6,8 @@ use ratatui::{
     Frame,
 };
 
-use crate::app::{App, Modal};
+use super::theme;
+use crate::app::{App, InputMode, Modal, TextInput};
 use crate::models::{format_usage_line, highest_numbered_step};
 
 pub fn render(f: &mut Frame, app: &App) {
@@ -79,7 +80,55 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .split(popup_layout[1])[1]
 }
 
-fn render_search(f: &mut Frame, input: &str) {
+fn render_input_spans(
+    input: &TextInput,
+    is_focused: bool,
+    text_color: Color,
+) -> Vec<Span<'static>> {
+    if !is_focused {
+        return vec![Span::styled(
+            input.value.clone(),
+            Style::default().fg(text_color),
+        )];
+    }
+
+    let chars: Vec<char> = input.value.chars().collect();
+    let cursor = input.cursor.min(chars.len());
+    let before: String = chars[..cursor].iter().collect();
+    let cursor_str: String = if cursor < chars.len() {
+        chars[cursor].to_string()
+    } else {
+        " ".to_string()
+    };
+    let after: String = if cursor < chars.len() {
+        chars[cursor + 1..].iter().collect()
+    } else {
+        String::new()
+    };
+
+    let cursor_bg = match input.mode {
+        InputMode::Insert => theme::PURPLE,
+        InputMode::Normal => theme::BLUE,
+    };
+
+    let mut spans = Vec::new();
+    if !before.is_empty() {
+        spans.push(Span::styled(before, Style::default().fg(text_color)));
+    }
+    spans.push(Span::styled(
+        cursor_str,
+        Style::default()
+            .fg(theme::BG_DARK)
+            .bg(cursor_bg)
+            .add_modifier(Modifier::BOLD),
+    ));
+    if !after.is_empty() {
+        spans.push(Span::styled(after, Style::default().fg(text_color)));
+    }
+    spans
+}
+
+fn render_search(f: &mut Frame, input: &TextInput) {
     let area = centered_rect(55, 22, f.area());
     f.render_widget(Clear, area);
 
@@ -87,36 +136,33 @@ fn render_search(f: &mut Frame, input: &str) {
         .title(" Search Commands (/) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
 
+    let mut search_spans = vec![Span::styled(
+        " ▶ ",
+        Style::default()
+            .fg(theme::PURPLE)
+            .add_modifier(Modifier::BOLD),
+    )];
+    search_spans.extend(render_input_spans(input, true, theme::FG));
+
+    let mode_hint = match input.mode {
+        InputMode::Insert => "[INSERT] Esc:Normal │ Enter:Apply",
+        InputMode::Normal => "[NORMAL] h/l/w/b/x/i/a │ Enter:Apply │ Esc:Cancel",
+    };
+
     let lines = vec![
         Line::from(Span::styled(
             "Filter by command name, args, description, or Markdown body:",
-            Style::default().fg(Color::Gray),
+            Style::default().fg(theme::FG_MUTED),
         )),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(
-                " ▶ ",
-                Style::default()
-                    .fg(Color::LightMagenta)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("{}_", input),
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]),
+        Line::from(search_spans),
         Line::from(""),
-        Line::from(Span::styled(
-            "Enter: Apply filter (empty to clear) │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
-        )),
+        Line::from(Span::styled(mode_hint, Style::default().fg(theme::COMMENT))),
     ];
 
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
@@ -124,10 +170,10 @@ fn render_search(f: &mut Frame, input: &str) {
 
 fn render_create_command(
     f: &mut Frame,
-    name_input: &str,
-    category_input: &str,
-    args_input: &str,
-    desc_input: &str,
+    name_input: &TextInput,
+    category_input: &TextInput,
+    args_input: &TextInput,
+    desc_input: &TextInput,
     tool_use_allowed: bool,
     focus_field: usize,
 ) {
@@ -138,89 +184,82 @@ fn render_create_command(
         .title(" New Octopus $$ Command (n) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
 
-    let clean_name = name_input
+    let clean_name = name_input.value
         .trim()
         .strip_prefix("$$")
-        .unwrap_or(name_input.trim())
+        .unwrap_or(name_input.value.trim())
         .strip_suffix(".md")
-        .unwrap_or(name_input.trim());
+        .unwrap_or(name_input.value.trim());
     let preview_name = if clean_name.is_empty() {
         "<name>"
     } else {
         clean_name
     };
-    let preview_usage = format_usage_line(preview_name, args_input);
+    let preview_usage = format_usage_line(preview_name, &args_input.value);
 
     let field_style = |idx: usize| {
         if focus_field == idx {
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::FG_MUTED)
         }
     };
 
-    let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
     let prefix_str = |idx: usize| if focus_field == idx { " ▶ " } else { "   " };
 
     let check_mark = if tool_use_allowed { "[x]" } else { "[ ]" };
 
     let lines = vec![
         Line::from(vec![
-            Span::styled("Preview Usage: ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Preview Usage: ", Style::default().fg(theme::COMMENT)),
             Span::styled(
                 preview_usage,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!("  (./commands/{}.md)", preview_name),
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(theme::COMMENT),
             ),
         ]),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(0), field_style(0)),
-            Span::styled("Command Name: ", field_style(0)),
-            Span::styled(
-                format!("{}{}", name_input, cursor_str(0)),
-                Style::default().fg(Color::White),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![
+                Span::styled(prefix_str(0), field_style(0)),
+                Span::styled("Command Name: ", field_style(0)),
+            ];
+            spans.extend(render_input_spans(name_input, focus_field == 0, theme::FG));
+            spans
+        }),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(1), field_style(1)),
-            Span::styled("Category:     ", field_style(1)),
-            Span::styled(
-                format!("{}{}", category_input, cursor_str(1)),
-                Style::default().fg(Color::LightGreen),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(1), field_style(1)),
+            Span::styled("Category:     ", field_style(1))];
+            spans.extend(render_input_spans(category_input, focus_field == 1, theme::GREEN));
+            spans
+        }),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(2), field_style(2)),
-            Span::styled("Args (or '-'): ", field_style(2)),
-            Span::styled(
-                format!("{}{}", args_input, cursor_str(2)),
-                Style::default().fg(Color::Cyan),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(2), field_style(2)),
+            Span::styled("Args (or '-'): ", field_style(2))];
+            spans.extend(render_input_spans(args_input, focus_field == 2, theme::CYAN));
+            spans
+        }),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(3), field_style(3)),
-            Span::styled("Description:  ", field_style(3)),
-            Span::styled(
-                format!("{}{}", desc_input, cursor_str(3)),
-                Style::default().fg(Color::LightYellow),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(3), field_style(3)),
+            Span::styled("Description:  ", field_style(3))];
+            spans.extend(render_input_spans(desc_input, focus_field == 3, theme::YELLOW));
+            spans
+        }),
         Line::from(""),
         Line::from(vec![
             Span::styled(prefix_str(4), field_style(4)),
@@ -235,7 +274,7 @@ fn render_create_command(
         Line::from(""),
         Line::from(Span::styled(
             "Tab/↑/↓: Next/Prev field │ Space: Toggle checkbox │ Enter: Create │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -245,10 +284,10 @@ fn render_create_command(
 fn render_edit_header(
     f: &mut Frame,
     original_name: &str,
-    name_input: &str,
-    category_input: &str,
-    args_input: &str,
-    desc_input: &str,
+    name_input: &TextInput,
+    category_input: &TextInput,
+    args_input: &TextInput,
+    desc_input: &TextInput,
     focus_field: usize,
 ) {
     let area = centered_rect(65, 54, f.area());
@@ -258,86 +297,79 @@ fn render_edit_header(
         .title(format!(" Edit Header / Rename $${} (e) ", original_name))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
 
-    let clean_name = name_input
+    let clean_name = name_input.value
         .trim()
         .strip_prefix("$$")
-        .unwrap_or(name_input.trim())
+        .unwrap_or(name_input.value.trim())
         .strip_suffix(".md")
-        .unwrap_or(name_input.trim());
+        .unwrap_or(name_input.value.trim());
     let preview_name = if clean_name.is_empty() {
         original_name
     } else {
         clean_name
     };
-    let preview_usage = format_usage_line(preview_name, args_input);
+    let preview_usage = format_usage_line(preview_name, &args_input.value);
 
     let field_style = |idx: usize| {
         if focus_field == idx {
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::FG_MUTED)
         }
     };
-    let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
     let prefix_str = |idx: usize| if focus_field == idx { " ▶ " } else { "   " };
 
     let lines = vec![
         Line::from(vec![
-            Span::styled("Computed Usage: ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Computed Usage: ", Style::default().fg(theme::COMMENT)),
             Span::styled(
                 preview_usage,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(0), field_style(0)),
-            Span::styled("Command Name: ", field_style(0)),
-            Span::styled(
-                format!("{}{}", name_input, cursor_str(0)),
-                Style::default().fg(Color::White),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![
+                Span::styled(prefix_str(0), field_style(0)),
+                Span::styled("Command Name: ", field_style(0)),
+            ];
+            spans.extend(render_input_spans(name_input, focus_field == 0, theme::FG));
+            spans
+        }),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(1), field_style(1)),
-            Span::styled("Category:     ", field_style(1)),
-            Span::styled(
-                format!("{}{}", category_input, cursor_str(1)),
-                Style::default().fg(Color::LightGreen),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(1), field_style(1)),
+            Span::styled("Category:     ", field_style(1))];
+            spans.extend(render_input_spans(category_input, focus_field == 1, theme::GREEN));
+            spans
+        }),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(2), field_style(2)),
-            Span::styled("Args (or '-'): ", field_style(2)),
-            Span::styled(
-                format!("{}{}", args_input, cursor_str(2)),
-                Style::default().fg(Color::Cyan),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(2), field_style(2)),
+            Span::styled("Args (or '-'): ", field_style(2))];
+            spans.extend(render_input_spans(args_input, focus_field == 2, theme::CYAN));
+            spans
+        }),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(3), field_style(3)),
-            Span::styled("Description:  ", field_style(3)),
-            Span::styled(
-                format!("{}{}", desc_input, cursor_str(3)),
-                Style::default().fg(Color::LightYellow),
-            ),
-        ]),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(3), field_style(3)),
+            Span::styled("Description:  ", field_style(3))];
+            spans.extend(render_input_spans(desc_input, focus_field == 3, theme::YELLOW));
+            spans
+        }),
         Line::from(""),
         Line::from(Span::styled(
             "Tab/↑/↓: Switch field │ Enter: Save header │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -347,7 +379,7 @@ fn render_edit_header(
 fn render_quick_append(
     f: &mut Frame,
     app: &App,
-    content_input: &str,
+    content_input: &TextInput,
     as_step: bool,
     focus_field: usize,
 ) {
@@ -363,7 +395,7 @@ fn render_quick_append(
         .title(format!(" Quick Append to $${} (a) ", cmd_name))
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -371,13 +403,12 @@ fn render_quick_append(
     let field_style = |idx: usize| {
         if focus_field == idx {
             Style::default()
-                .fg(Color::LightMagenta)
+                .fg(theme::PURPLE)
                 .add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(Color::Gray)
+            Style::default().fg(theme::FG_MUTED)
         }
     };
-    let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
     let prefix_str = |idx: usize| if focus_field == idx { " ▶ " } else { "   " };
     let check_mark = if as_step { "[x]" } else { "[ ]" };
 
@@ -390,23 +421,21 @@ fn render_quick_append(
     let lines = vec![
         Line::from(Span::styled(
             "Append an instruction step or Markdown line without leaving the TUI:",
-            Style::default().fg(Color::Gray),
+            Style::default().fg(theme::FG_MUTED),
         )),
         Line::from(""),
-        Line::from(vec![
-            Span::styled(prefix_str(0), field_style(0)),
+        Line::from({
+            let mut spans = vec![Span::styled(prefix_str(0), field_style(0)),
             Span::styled("Instruction: ", field_style(0)),
             Span::styled(
                 step_prefix,
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!("{}{}", content_input, cursor_str(0)),
-                Style::default().fg(Color::White),
-            ),
-        ]),
+            )];
+            spans.extend(render_input_spans(content_input, focus_field == 0, theme::FG));
+            spans
+        }),
         Line::from(""),
         Line::from(vec![
             Span::styled(prefix_str(1), field_style(1)),
@@ -421,7 +450,7 @@ fn render_quick_append(
         Line::from(""),
         Line::from(Span::styled(
             "Tab: Switch field │ Space: Toggle numbered step │ Enter: Append │ Esc: Cancel",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(theme::COMMENT),
         )),
     ];
 
@@ -436,38 +465,38 @@ fn render_confirm_delete(f: &mut Frame, name: &str, filename: &str) {
         .title(" Confirm Delete (d) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Red));
+        .border_style(Style::default().fg(theme::RED));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
 
     let lines = vec![
         Line::from(vec![
-            Span::styled("Delete command ", Style::default().fg(Color::White)),
+            Span::styled("Delete command ", Style::default().fg(theme::FG)),
             Span::styled(
                 format!("$${}", name),
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!(" ({})?", filename),
-                Style::default().fg(Color::Gray),
+                Style::default().fg(theme::FG_MUTED),
             ),
         ]),
         Line::from(""),
         Line::from(Span::styled(
             "This will permanently delete the .md file from disk.",
-            Style::default().fg(Color::Yellow),
+            Style::default().fg(theme::YELLOW),
         )),
         Line::from(""),
         Line::from(vec![
             Span::styled(
                 " [y / Enter] Delete ",
-                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                Style::default().fg(theme::RED).add_modifier(Modifier::BOLD),
             ),
             Span::raw("   "),
-            Span::styled(" [n / Esc] Cancel ", Style::default().fg(Color::Gray)),
+            Span::styled(" [n / Esc] Cancel ", Style::default().fg(theme::FG_MUTED)),
         ]),
     ];
 
@@ -482,7 +511,7 @@ fn render_help(f: &mut Frame) {
         .title(" 🐙 octo-com Keyboard Shortcuts (?) ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(Color::Magenta));
+        .border_style(Style::default().fg(theme::PURPLE));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -492,10 +521,10 @@ fn render_help(f: &mut Frame) {
             Span::styled(
                 format!("  {:<16}", k),
                 Style::default()
-                    .fg(Color::LightMagenta)
+                    .fg(theme::PURPLE)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(desc, Style::default().fg(Color::White)),
+            Span::styled(desc, Style::default().fg(theme::FG)),
         ])
     };
 
@@ -503,7 +532,7 @@ fn render_help(f: &mut Frame) {
         Line::from(Span::styled(
             "Navigation & Layout",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         )),
         row("1, 2", "Focus Pane 1 (Commands) or Pane 2 (Command Detail)"),
@@ -528,7 +557,7 @@ fn render_help(f: &mut Frame) {
         Line::from(Span::styled(
             "Command Management (CRUD)",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         )),
         row(
@@ -553,7 +582,7 @@ fn render_help(f: &mut Frame) {
         Line::from(Span::styled(
             "Search & Clipboard",
             Style::default()
-                .fg(Color::Cyan)
+                .fg(theme::CYAN)
                 .add_modifier(Modifier::BOLD),
         )),
         row(
