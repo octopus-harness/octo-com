@@ -56,6 +56,7 @@ pub struct TextInput {
     pub value: String,
     pub cursor: usize, // char index
     pub mode: InputMode,
+    pub pending_op: Option<char>,
 }
 
 impl TextInput {
@@ -66,6 +67,7 @@ impl TextInput {
             value,
             cursor,
             mode: InputMode::Insert,
+            pending_op: None,
         }
     }
 
@@ -148,6 +150,28 @@ impl TextInput {
         }
     }
 
+    pub fn delete_range(&mut self, from_char: usize, to_char: usize) {
+        let len = self.char_len();
+        let from = from_char.min(len);
+        let to = to_char.min(len);
+        if from < to {
+            let start = self.byte_index(from);
+            let end = self.byte_index(to);
+            self.value.replace_range(start..end, "");
+            self.cursor = from;
+        }
+    }
+
+    pub fn replace_at_cursor(&mut self, c: char) {
+        if self.cursor < self.char_len() {
+            let start = self.byte_index(self.cursor);
+            let end = self.byte_index(self.cursor + 1);
+            let mut buf = [0u8; 4];
+            let s = c.encode_utf8(&mut buf);
+            self.value.replace_range(start..end, s);
+        }
+    }
+
     pub fn handle_key(&mut self, code: KeyCode) -> InputKeyResult {
         match self.mode {
             InputMode::Insert => match code {
@@ -185,61 +209,120 @@ impl TextInput {
                 }
                 _ => InputKeyResult::Unhandled,
             },
-            InputMode::Normal => match code {
-                KeyCode::Esc => InputKeyResult::CloseModal,
-                KeyCode::Char('h') | KeyCode::Left => {
-                    self.move_left();
-                    InputKeyResult::Consumed
+            InputMode::Normal => {
+                if let Some(op) = self.pending_op.take() {
+                    return match op {
+                        'r' => {
+                            if let KeyCode::Char(c) = code {
+                                self.replace_at_cursor(c);
+                            }
+                            InputKeyResult::Consumed
+                        }
+                        'd' => {
+                            match code {
+                                KeyCode::Char('d') => {
+                                    self.value.clear();
+                                    self.cursor = 0;
+                                }
+                                KeyCode::Char('w') => {
+                                    let from = self.cursor;
+                                    self.move_word_forward();
+                                    let to = self.cursor;
+                                    self.delete_range(from, to);
+                                }
+                                KeyCode::Char('b') => {
+                                    let to = self.cursor;
+                                    self.move_word_backward();
+                                    let from = self.cursor;
+                                    self.delete_range(from, to);
+                                }
+                                KeyCode::Char('$') | KeyCode::End => {
+                                    let from = self.cursor;
+                                    let to = self.char_len();
+                                    self.delete_range(from, to);
+                                }
+                                KeyCode::Char('0') | KeyCode::Home => {
+                                    let to = self.cursor;
+                                    self.delete_range(0, to);
+                                }
+                                _ => {}
+                            }
+                            InputKeyResult::Consumed
+                        }
+                        _ => InputKeyResult::Consumed,
+                    };
                 }
-                KeyCode::Char('l') | KeyCode::Right => {
-                    self.move_right();
-                    InputKeyResult::Consumed
+
+                match code {
+                    KeyCode::Esc => InputKeyResult::CloseModal,
+                    KeyCode::Char('h') | KeyCode::Left => {
+                        self.move_left();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('l') | KeyCode::Right => {
+                        self.move_right();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('0') | KeyCode::Home => {
+                        self.move_home();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('$') | KeyCode::End => {
+                        self.move_end();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('w') => {
+                        self.move_word_forward();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('b') => {
+                        self.move_word_backward();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('x') | KeyCode::Delete => {
+                        self.delete_at_cursor();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('d') => {
+                        self.pending_op = Some('d');
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('D') => {
+                        let from = self.cursor;
+                        let to = self.char_len();
+                        self.delete_range(from, to);
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('r') => {
+                        self.pending_op = Some('r');
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Backspace => {
+                        self.move_left();
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('i') => {
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('a') => {
+                        self.move_right();
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('I') => {
+                        self.move_home();
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    KeyCode::Char('A') => {
+                        self.move_end();
+                        self.mode = InputMode::Insert;
+                        InputKeyResult::Consumed
+                    }
+                    _ => InputKeyResult::Unhandled,
                 }
-                KeyCode::Char('0') | KeyCode::Home => {
-                    self.move_home();
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('$') | KeyCode::End => {
-                    self.move_end();
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('w') => {
-                    self.move_word_forward();
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('b') => {
-                    self.move_word_backward();
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('x') | KeyCode::Delete => {
-                    self.delete_at_cursor();
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Backspace => {
-                    self.move_left();
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('i') => {
-                    self.mode = InputMode::Insert;
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('a') => {
-                    self.move_right();
-                    self.mode = InputMode::Insert;
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('I') => {
-                    self.move_home();
-                    self.mode = InputMode::Insert;
-                    InputKeyResult::Consumed
-                }
-                KeyCode::Char('A') => {
-                    self.move_end();
-                    self.mode = InputMode::Insert;
-                    InputKeyResult::Consumed
-                }
-                _ => InputKeyResult::Unhandled,
-            },
+            }
         }
     }
 }
@@ -1048,5 +1131,25 @@ mod tests {
 
         assert_eq!(input.handle_key(KeyCode::Esc), InputKeyResult::Consumed);
         assert_eq!(input.handle_key(KeyCode::Esc), InputKeyResult::CloseModal);
+
+        // Test r (replace), dw, D, dd
+        let mut input2 = TextInput::new("hello world foo");
+        input2.handle_key(KeyCode::Esc); // Normal
+        input2.handle_key(KeyCode::Char('0'));
+        input2.handle_key(KeyCode::Char('r'));
+        input2.handle_key(KeyCode::Char('H'));
+        assert_eq!(input2.value, "Hello world foo");
+
+        input2.handle_key(KeyCode::Char('d'));
+        input2.handle_key(KeyCode::Char('w'));
+        assert_eq!(input2.value, "world foo");
+
+        input2.handle_key(KeyCode::Char('w'));
+        input2.handle_key(KeyCode::Char('D'));
+        assert_eq!(input2.value, "world ");
+
+        input2.handle_key(KeyCode::Char('d'));
+        input2.handle_key(KeyCode::Char('d'));
+        assert_eq!(input2.value, "");
     }
 }
