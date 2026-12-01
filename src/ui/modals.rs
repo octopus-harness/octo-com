@@ -212,7 +212,6 @@ fn render_create_command(
         }
     };
 
-    let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
     let prefix_str = |idx: usize| if focus_field == idx { " ▶ " } else { "   " };
 
     let check_mark = if tool_use_allowed { "[x]" } else { "[ ]" };
@@ -325,7 +324,6 @@ fn render_edit_header(
             Style::default().fg(theme::FG_MUTED)
         }
     };
-    let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
     let prefix_str = |idx: usize| if focus_field == idx { " ▶ " } else { "   " };
 
     let lines = vec![
@@ -411,7 +409,6 @@ fn render_quick_append(
             Style::default().fg(theme::FG_MUTED)
         }
     };
-    let cursor_str = |idx: usize| if focus_field == idx { "_" } else { "" };
     let prefix_str = |idx: usize| if focus_field == idx { " ▶ " } else { "   " };
     let check_mark = if as_step { "[x]" } else { "[ ]" };
 
