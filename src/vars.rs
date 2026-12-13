@@ -96,6 +96,21 @@ impl Vars {
     pub fn interpolate(&self, template: &str) -> InterpolateResult {
         interpolate(template, &self.map)
     }
+
+    pub fn interpolate_with(
+        &self,
+        template: &str,
+        overrides: &BTreeMap<String, String>,
+    ) -> InterpolateResult {
+        if overrides.is_empty() {
+            return interpolate(template, &self.map);
+        }
+        let mut merged = self.map.clone();
+        for (k, v) in overrides {
+            merged.insert(k.clone(), v.clone());
+        }
+        interpolate(template, &merged)
+    }
 }
 
 /// Interpolates occurrences of `{{\s*([a-zA-Z0-9_-]+)\s*}}` in `template` with values in `vars`.

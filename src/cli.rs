@@ -11,7 +11,8 @@ Usage:
   com tui                                  Launch the interactive Ratatui studio
   com add [name] [--category <cat>] [--args <args>] [--desc <desc>] [--blank]
                                            Create a .md command under ./commands (with 4-line header)
-  com get [name] [--raw]                   Print contents of a .md command (interpolated by default)
+  com get [name] [args...] [--key val] [--raw]
+                                           Print command body (interpolated by default)
   com list [--category <cat>]              List available commands (optionally filtered by category)
   com edit <name>                          Open a command definition in $EDITOR
   com rm <name>                            Delete a command definition from ./commands
@@ -72,7 +73,12 @@ pub fn execute_cli(config: &Config) -> Result<CliOutcome> {
             println!("Created {}", created.path.display());
             Ok(CliOutcome::Handled)
         }
-        Subcommand::Get { name, raw } => {
+        Subcommand::Get {
+            name,
+            raw,
+            positional_args,
+            named_args,
+        } => {
             let target_name = match name {
                 Some(n) => n.clone(),
                 None => {
@@ -92,7 +98,7 @@ pub fn execute_cli(config: &Config) -> Result<CliOutcome> {
                 print!("{}", doc.raw_content);
             } else {
                 let vars = crate::vars::Vars::load();
-                let res = vars.interpolate(&doc.raw_content);
+                let res = render_get_output(&doc, &vars, positional_args, named_args);
                 if !res.missing.is_empty() {
                     eprintln!(
                         "Warning: {} undefined variable(s): {}",
@@ -344,6 +350,8 @@ mod tests {
             subcommand: Subcommand::Get {
                 name: Some("greet".to_string()),
                 raw: true,
+                positional_args: vec![],
+                named_args: std::collections::BTreeMap::new(),
             },
         };
         assert!(matches!(execute_cli(&get_raw_cfg).unwrap(), CliOutcome::Handled));
@@ -354,8 +362,73 @@ mod tests {
             subcommand: Subcommand::Get {
                 name: Some("greet".to_string()),
                 raw: false,
+                positional_args: vec!["andromeda".to_string()],
+                named_args: std::collections::BTreeMap::new(),
             },
         };
         assert!(matches!(execute_cli(&get_interp_cfg).unwrap(), CliOutcome::Handled));
+
+        let doc = store.get_command("greet").unwrap();
+        let vars = crate::vars::Vars::default();
+
+        // Positional arg falls back to "name" when Args: -
+        let res_pos = render_get_output(&doc, &vars, &["andromeda".to_string()], &Default::default());
+        assert_eq!(res_pos.rendered, "Hello andromeda!");
+        assert!(res_pos.missing.is_empty());
+
+        // Named arg --name andromeda
+        let mut named = std::collections::BTreeMap::new();
+        named.insert("name".to_string(), "andromeda".to_string());
+        let res_named = render_get_output(&doc, &vars, &[], &named);
+        assert_eq!(res_named.rendered, "Hello andromeda!");
+        assert!(res_named.missing.is_empty());
     }
+}
+
+fn parse_declared_args(args_header: Option<&str>) -> Vec<String> {
+    let Some(raw) = args_header else {
+        return Vec::new();
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed == "-"
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed.eq_ignore_ascii_case("(none)")
+    {
+        return Vec::new();
+    }
+    trimmed
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .map(|s| {
+            s.trim()
+                .trim_start_matches("--")
+                .trim_matches(|c| c == '<' || c == '>' || c == '[' || c == ']')
+                .to_string()
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn render_get_output(
+    doc: &crate::models::CommandDoc,
+    vars: &crate::vars::Vars,
+    positional_args: &[String],
+    named_args: &std::collections::BTreeMap<String, String>,
+) -> crate::vars::InterpolateResult {
+    let declared = parse_declared_args(doc.args.as_deref());
+    let mut cli_vars = std::collections::BTreeMap::new();
+
+    for (idx, val) in positional_args.iter().enumerate() {
+        if let Some(arg_name) = declared.get(idx) {
+            cli_vars.insert(arg_name.clone(), val.clone());
+        } else if idx == 0 && declared.is_empty() {
+            cli_vars.insert("name".to_string(), val.clone());
+        }
+    }
+
+    for (k, v) in named_args {
+        cli_vars.insert(k.clone(), v.clone());
+    }
+
+    vars.interpolate_with(&doc.body, &cli_vars)
 }
