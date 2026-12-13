@@ -156,6 +156,7 @@ com get deep_spec.md
 
 - **Header stripping**: `com get` strips the 4-line metadata header (`Usage`, `Args`, `Description`, `Category`) by default and outputs only the Markdown body. Use `--raw` (`-r`) to include the header and keep `{{var}}` placeholders uninterpolated.
 - **Argument interpolation**: Positional arguments are mapped in order to the variable names declared in the command's `Args:` header (falling back to `name` for the first positional argument when `Args:` is empty, `-`, or `none`). Named flags (`--<key> <value>` or `--<key>=<value>`) set any `{{key}}` variable directly and take precedence over both positional arguments and `~/.config/octo-com/vars.yml`.
+- **Required vs. optional arguments**: In the `Args:` header, `<arg>` or bare `arg` is **required**, while `[arg]` is **optional**. If a required argument is not provided via CLI or `~/.config/octo-com/vars.yml`, `com get` exits with an error (skipped when `--raw` is used).
 
 ### Shared Global Variables
 Reconfigure and share commands across environments without editing command files:

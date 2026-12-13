@@ -98,7 +98,7 @@ pub fn execute_cli(config: &Config) -> Result<CliOutcome> {
                 print!("{}", doc.raw_content);
             } else {
                 let vars = crate::vars::Vars::load();
-                let res = render_get_output(&doc, &vars, positional_args, named_args);
+                let res = render_get_output(&doc, &vars, positional_args, named_args)?;
                 if !res.missing.is_empty() {
                     eprintln!(
                         "Warning: {} undefined variable(s): {}",
@@ -372,20 +372,58 @@ mod tests {
         let vars = crate::vars::Vars::default();
 
         // Positional arg falls back to "name" when Args: -
-        let res_pos = render_get_output(&doc, &vars, &["andromeda".to_string()], &Default::default());
+        let res_pos = render_get_output(&doc, &vars, &["andromeda".to_string()], &Default::default()).unwrap();
         assert_eq!(res_pos.rendered, "Hello andromeda!");
         assert!(res_pos.missing.is_empty());
 
         // Named arg --name andromeda
         let mut named = std::collections::BTreeMap::new();
         named.insert("name".to_string(), "andromeda".to_string());
-        let res_named = render_get_output(&doc, &vars, &[], &named);
+        let res_named = render_get_output(&doc, &vars, &[], &named).unwrap();
         assert_eq!(res_named.rendered, "Hello andromeda!");
         assert!(res_named.missing.is_empty());
+
+        // Required <name> and optional [title]
+        let req_content = "Usage: $$find <name> [title]\nArgs: <name> [title]\nDescription: Find\nCategory: -\n\nFind {{name}} ({{title}})";
+        std::fs::write(dir.join("find.md"), req_content).unwrap();
+        let req_doc = store.get_command("find").unwrap();
+
+        // Missing required arg -> error
+        let err = render_get_output(&req_doc, &vars, &[], &Default::default()).unwrap_err();
+        assert!(err.to_string().contains("Missing required argument(s)"));
+        assert!(err.to_string().contains("name"));
+
+        // Passing required arg positionally succeeds even when optional [title] is omitted
+        let ok_pos = render_get_output(&req_doc, &vars, &["andromeda".to_string()], &Default::default()).unwrap();
+        assert_eq!(ok_pos.rendered, "Find andromeda ({{title}})");
+        assert_eq!(ok_pos.missing, vec!["title".to_string()]);
+
+        // Required arg satisfied by vars.yml succeeds
+        let mut vars_with_name = crate::vars::Vars::default();
+        vars_with_name.map.insert("name".to_string(), "orion".to_string());
+        let ok_var = render_get_output(&req_doc, &vars_with_name, &[], &Default::default()).unwrap();
+        assert_eq!(ok_var.rendered, "Find orion ({{title}})");
+
+        // --raw succeeds even when required arg is missing
+        let raw_req_cfg = Config {
+            commands_dir: dir.clone(),
+            subcommand: Subcommand::Get {
+                name: Some("find".to_string()),
+                raw: true,
+                positional_args: vec![],
+                named_args: Default::default(),
+            },
+        };
+        assert!(matches!(execute_cli(&raw_req_cfg).unwrap(), CliOutcome::Handled));
     }
 }
 
-fn parse_declared_args(args_header: Option<&str>) -> Vec<String> {
+struct DeclaredArg {
+    name: String,
+    required: bool,
+}
+
+fn parse_declared_args(args_header: Option<&str>) -> Vec<DeclaredArg> {
     let Some(raw) = args_header else {
         return Vec::new();
     };
@@ -399,13 +437,22 @@ fn parse_declared_args(args_header: Option<&str>) -> Vec<String> {
     }
     trimmed
         .split(|c: char| c == ',' || c.is_whitespace())
-        .map(|s| {
-            s.trim()
+        .filter_map(|s| {
+            let token = s.trim();
+            if token.is_empty() {
+                return None;
+            }
+            let required = !(token.starts_with('[') && token.ends_with(']'));
+            let name = token
                 .trim_start_matches("--")
                 .trim_matches(|c| c == '<' || c == '>' || c == '[' || c == ']')
-                .to_string()
+                .to_string();
+            if name.is_empty() {
+                None
+            } else {
+                Some(DeclaredArg { name, required })
+            }
         })
-        .filter(|s| !s.is_empty())
         .collect()
 }
 
@@ -414,13 +461,13 @@ fn render_get_output(
     vars: &crate::vars::Vars,
     positional_args: &[String],
     named_args: &std::collections::BTreeMap<String, String>,
-) -> crate::vars::InterpolateResult {
+) -> Result<crate::vars::InterpolateResult> {
     let declared = parse_declared_args(doc.args.as_deref());
     let mut cli_vars = std::collections::BTreeMap::new();
 
     for (idx, val) in positional_args.iter().enumerate() {
-        if let Some(arg_name) = declared.get(idx) {
-            cli_vars.insert(arg_name.clone(), val.clone());
+        if let Some(arg) = declared.get(idx) {
+            cli_vars.insert(arg.name.clone(), val.clone());
         } else if idx == 0 && declared.is_empty() {
             cli_vars.insert("name".to_string(), val.clone());
         }
@@ -430,5 +477,21 @@ fn render_get_output(
         cli_vars.insert(k.clone(), v.clone());
     }
 
-    vars.interpolate_with(&doc.body, &cli_vars)
+    let missing_required: Vec<String> = declared
+        .iter()
+        .filter(|arg| {
+            arg.required && !cli_vars.contains_key(&arg.name) && !vars.map.contains_key(&arg.name)
+        })
+        .map(|arg| arg.name.clone())
+        .collect();
+
+    if !missing_required.is_empty() {
+        bail!(
+            "Missing required argument(s) for '{}': {}",
+            doc.name,
+            missing_required.join(", ")
+        );
+    }
+
+    Ok(vars.interpolate_with(&doc.body, &cli_vars))
 }
