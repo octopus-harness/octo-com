@@ -261,7 +261,7 @@ com config
 **Quick Install (One-Liner):**
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/octopus-harness/octo-com/releases/download/v1.1.1/com -o ~/.local/bin/com && \
+curl -fsSL https://github.com/octopus-harness/octo-com/releases/download/v1.2.0/com -o ~/.local/bin/com && \
 chmod +x ~/.local/bin/com
 ```
 
@@ -275,6 +275,11 @@ export PATH="$HOME/.local/bin:$PATH"
 If macOS blocks execution of the unnotarized binary, clear its quarantine attribute:
 ```bash
 xattr -d com.apple.quarantine ~/.local/bin/com
+```
+On macOS 15+ the quarantine attribute is replaced by `com.apple.provenance`; if the binary is killed on launch, clear that instead:
+```bash
+xattr -d com.apple.provenance ~/.local/bin/com
+codesign -s - --force ~/.local/bin/com   # only if it is still killed
 ```
 
 ### Building from Source
