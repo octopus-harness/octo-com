@@ -139,16 +139,24 @@ Tool use is allowed for this command.
 
 ### Prompt Retrieval for Agents
 ```bash
-# Agents query prompts instantly via stdout (interpolated by default)
+# Agents query prompts instantly via stdout (body only, interpolated by default)
 com get content_prompt
 
-# Output unmerged raw template with placeholders intact
+# Pass template arguments by name (--key val or --key=val) or positionally
+com get astronomer_find --name andromeda
+com get astronomer_find andromeda
+
+# Output full raw file including the 4-line header and uninterpolated placeholders
 com get content_prompt --raw
 
 # Supports leading $$ and .md extension automatically
 com get '$$content_prompt'
 com get deep_spec.md
 ```
+
+- **Header stripping**: `com get` strips the 4-line metadata header (`Usage`, `Args`, `Description`, `Category`) by default and outputs only the Markdown body. Use `--raw` (`-r`) to include the header and keep `{{var}}` placeholders uninterpolated.
+- **Argument interpolation**: Positional arguments are mapped in order to the variable names declared in the command's `Args:` header (falling back to `name` for the first positional argument when `Args:` is empty, `-`, or `none`). Named flags (`--<key> <value>` or `--<key>=<value>`) set any `{{key}}` variable directly and take precedence over both positional arguments and `~/.config/octo-com/vars.yml`.
+- **Required vs. optional arguments**: In the `Args:` header, `<arg>` or bare `arg` is **required**, while `[arg]` is **optional**. If a required argument is not provided via CLI or `~/.config/octo-com/vars.yml`, `com get` exits with an error (skipped when `--raw` is used).
 
 ### Shared Global Variables
 Reconfigure and share commands across environments without editing command files:

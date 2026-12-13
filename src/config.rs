@@ -38,6 +38,8 @@ pub enum Subcommand {
     Get {
         name: Option<String>,
         raw: bool,
+        positional_args: Vec<String>,
+        named_args: std::collections::BTreeMap<String, String>,
     },
     List {
         category: Option<String>,
@@ -244,18 +246,46 @@ impl Config {
 fn parse_get_args(tokens: &[String]) -> Result<Subcommand> {
     let mut name = None;
     let mut raw = false;
-    for token in tokens {
+    let mut positional_args = Vec::new();
+    let mut named_args = std::collections::BTreeMap::new();
+    let mut idx = 0;
+
+    while idx < tokens.len() {
+        let token = &tokens[idx];
         if token == "--raw" || token == "-r" {
             raw = true;
+        } else if let Some(rest) = token.strip_prefix("--") {
+            if rest.is_empty() {
+                bail!("Invalid option '--' for 'get'.");
+            }
+            if let Some((key, val)) = rest.split_once('=') {
+                if key.is_empty() {
+                    bail!("Invalid option '{}' for 'get'.", token);
+                }
+                named_args.insert(key.to_string(), val.to_string());
+            } else {
+                idx += 1;
+                let val = tokens
+                    .get(idx)
+                    .ok_or_else(|| anyhow::anyhow!("Missing value for option '--{}'.", rest))?;
+                named_args.insert(rest.to_string(), val.clone());
+            }
         } else if token.starts_with('-') {
             bail!("Unknown option for 'get': '{}'.", token);
         } else if name.is_none() {
             name = Some(token.clone());
         } else {
-            bail!("Unexpected argument for 'get': '{}'.", token);
+            positional_args.push(token.clone());
         }
+        idx += 1;
     }
-    Ok(Subcommand::Get { name, raw })
+
+    Ok(Subcommand::Get {
+        name,
+        raw,
+        positional_args,
+        named_args,
+    })
 }
 
 fn parse_vars_args(tokens: &[String]) -> Result<Subcommand> {
@@ -587,6 +617,8 @@ mod tests {
             Subcommand::Get {
                 name: Some("add_research".to_string()),
                 raw: false,
+                positional_args: vec![],
+                named_args: std::collections::BTreeMap::new(),
             }
         );
 
@@ -596,6 +628,43 @@ mod tests {
             Subcommand::Get {
                 name: Some("add_research".to_string()),
                 raw: true,
+                positional_args: vec![],
+                named_args: std::collections::BTreeMap::new(),
+            }
+        );
+
+        let cfg_get_pos = Config::parse(
+            &vec_s(&["com", "get", "astronomer_find", "andromeda"]),
+            None,
+            cwd,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg_get_pos.subcommand,
+            Subcommand::Get {
+                name: Some("astronomer_find".to_string()),
+                raw: false,
+                positional_args: vec!["andromeda".to_string()],
+                named_args: std::collections::BTreeMap::new(),
+            }
+        );
+
+        let cfg_get_named = Config::parse(
+            &vec_s(&["com", "get", "astronomer_find", "--name", "andromeda", "--limit=5"]),
+            None,
+            cwd,
+        )
+        .unwrap();
+        let mut expected_named = std::collections::BTreeMap::new();
+        expected_named.insert("name".to_string(), "andromeda".to_string());
+        expected_named.insert("limit".to_string(), "5".to_string());
+        assert_eq!(
+            cfg_get_named.subcommand,
+            Subcommand::Get {
+                name: Some("astronomer_find".to_string()),
+                raw: false,
+                positional_args: vec![],
+                named_args: expected_named,
             }
         );
     }
