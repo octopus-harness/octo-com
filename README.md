@@ -133,6 +133,12 @@ Tool use is allowed for this command.
 
 ---
 
+## 📚 Example Runbooks
+
+Browse [**octopus-harness/octo-com-runbooks**](https://github.com/octopus-harness/octo-com-runbooks) for a collection of real-world `$$` runbooks, command templates, and usage examples.
+
+---
+
 ## 🚀 Command-Line Interface (CLI)
 
 `octo-com` installs both `com` (matching Octopus conventions) and `octo-com`.
